@@ -1,0 +1,91 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: speedtest-retention
+spec:
+  schedule: "{{ .Values.retention.schedule }}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: retention
+              image: {{ .Values.dashboard.image }}:{{ .Values.dashboard.tag }}
+              imagePullPolicy: {{ .Values.dashboard.pullPolicy }}
+              command:
+                - python
+                - -c
+                - |
+                  import os, json, time
+                  from datetime import datetime, timezone
+
+                  MAX_DAYS = {{ .Values.retention.maxDays }}
+                  MAX_SAMPLES = {{ .Values.retention.maxSamples }}
+                  FILE = "/data/results.jsonl"
+
+                  if not os.path.exists(FILE):
+                      print("No results file found, nothing to prune")
+                      exit(0)
+
+                  cutoff = time.time() - MAX_DAYS * 86400
+
+                  with open(FILE, "r") as f:
+                      lines = f.readlines()
+
+                  print(f"Read {len(lines)} entries")
+
+                  kept = []
+                  pruned_age = 0
+                  for line in lines:
+                      line = line.strip()
+                      if not line:
+                          continue
+                      try:
+                          record = json.loads(line)
+                          ts = record.get("timestamp", "")
+                          if ts:
+                              dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                              age = dt.timestamp()
+                              if age < cutoff:
+                                  pruned_age += 1
+                                  continue
+                          kept.append(line)
+                      except (json.JSONDecodeError, ValueError):
+                          kept.append(line)
+
+                  if len(kept) > MAX_SAMPLES:
+                      pruned_count = len(kept) - MAX_SAMPLES
+                      kept = kept[-MAX_SAMPLES:]
+                      print(f"Pruned {pruned_count} entries (over {MAX_SAMPLES} limit)")
+                  else:
+                      print(f"Within {MAX_SAMPLES} sample limit ({len(kept)} entries)")
+
+                  if pruned_age > 0:
+                      print(f"Pruned {pruned_age} entries older than {MAX_DAYS} days")
+
+                  with open(FILE, "w") as f:
+                      for line in kept:
+                          f.write(line + "\n")
+
+                  print(f"Retained {len(kept)} entries")
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: speedtest-data
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: kubernetes.io/arch
+                        operator: In
+                        values:
+                          - {{ .Values.dashboard.preferredArch }}
+          restartPolicy: Never

@@ -1,0 +1,29 @@
+schedule: "0 6,18 * * *"
+
+storage:
+  size: 300Mi
+  storageClass: longhorn
+
+dashboard:
+  image: mjackson/speedtest-dashboard
+  tag: latest
+  pullPolicy: Always
+#  pullPolicy: IfNotPresent
+  replicas: 1
+  containerPort: 8080
+  preferredArch: arm64
+
+service:
+  type: LoadBalancer
+  port: 80
+
+ingress:
+  enabled: false
+  className: "traefik"
+  host: speedtest.local
+  annotations: {}
+
+retention:
+  maxDays: 30
+  maxSamples: 90
+  schedule: "0 3 * * *"

@@ -1,0 +1,82 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: speedtest
+spec:
+  schedule: "{{ .Values.schedule }}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: speedtest
+              image: {{ .Values.dashboard.image }}:{{ .Values.dashboard.tag }}
+              imagePullPolicy: {{ .Values.dashboard.pullPolicy }}
+              command:
+                - python
+                - -c
+                - |
+                  import subprocess, json
+                  from datetime import datetime
+
+                  result = subprocess.run(
+                      ["speedtest", "--accept-license", "-f", "json", "-p", "no"],
+                      capture_output=True, text=True, timeout=120
+                  )
+                  if result.returncode != 0:
+                      print("Speed test failed:", result.stderr)
+                      exit(1)
+
+                  raw = json.loads(result.stdout)
+                  ts = raw.get("timestamp", datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"))
+
+                  record = {
+                      "timestamp": ts,
+                      "download": raw["download"]["bandwidth"] * 8,
+                      "upload": raw["upload"]["bandwidth"] * 8,
+                      "ping": raw["ping"]["latency"],
+                      "packetLoss": raw.get("packetLoss", 0),
+                      "server": raw.get("server", {}),
+                      "isp": raw.get("isp", ""),
+                  }
+                  record["server"]["isp"] = record["isp"]
+
+                  with open("/data/results.jsonl", "a") as f:
+                      f.write(json.dumps(record) + "\n")
+
+                  print("=" * 50)
+                  print(f"Timestamp: {ts}")
+                  print(f"Download:  {record['download']/1_000_000:.2f} Mbps")
+                  print(f"Upload:    {record['upload']/1_000_000:.2f} Mbps")
+                  print(f"Ping:      {record['ping']:.2f} ms")
+                  if record["packetLoss"] > 0:
+                      print(f"Pkt Loss:  {record['packetLoss']}")
+                  if record["server"].get("name"):
+                      print(f"Server:    {record['server']['name']} ({record['server'].get('location','')})")
+                  if record["isp"]:
+                      print(f"ISP:       {record['isp']}")
+                  print("=" * 50)
+                  print()
+                  print("Full result JSON:")
+                  print(json.dumps(record, indent=2))
+              volumeMounts:
+                - name: data
+                  mountPath: /data
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: speedtest-data
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions:
+                      - key: kubernetes.io/arch
+                        operator: In
+                        values:
+                          - {{ .Values.dashboard.preferredArch }}
+          restartPolicy: Never

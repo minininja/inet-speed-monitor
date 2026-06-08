@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: speedtest-dashboard
+spec:
+  replicas: {{ .Values.dashboard.replicas }}
+  selector:
+    matchLabels:
+      app: speedtest-dashboard
+  template:
+    metadata:
+      labels:
+        app: speedtest-dashboard
+    spec:
+      serviceAccountName: speedtest-dashboard
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values:
+                      - {{ .Values.dashboard.preferredArch }}
+      containers:
+        - name: dashboard
+          image: {{ .Values.dashboard.image }}:{{ .Values.dashboard.tag }}
+          imagePullPolicy: {{ .Values.dashboard.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.dashboard.containerPort }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: speedtest-data

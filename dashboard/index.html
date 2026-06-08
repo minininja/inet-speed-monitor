@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Speed Test Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; padding: 2rem; }
+        h1 { text-align: center; margin-bottom: 2rem; font-size: 1.8rem; }
+        .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+        .stat-card { background: #1e293b; padding: 1.5rem; border-radius: 0.75rem; text-align: center; }
+        .stat-card h3 { font-size: 0.875rem; color: #94a3b8; margin-bottom: 0.5rem; text-transform: uppercase; }
+        .stat-card .value { font-size: 2rem; font-weight: bold; }
+        .stat-card.download .value { color: #3b82f6; }
+        .stat-card.upload .value { color: #10b981; }
+        .stat-card.ping .value { color: #f59e0b; }
+        .chart-container { background: #1e293b; padding: 1.5rem; border-radius: 0.75rem; margin-bottom: 1rem; }
+        .loading { text-align: center; padding: 3rem; color: #64748b; }
+    </style>
+</head>
+<body>
+    <h1>Speed Test History</h1>
+    <div style="display:flex; justify-content:flex-end; margin-bottom:1rem;">
+        <button id="runBtn" onclick="runTest()" style="background:#3b82f6; color:white; border:none; padding:0.6rem 1.5rem; border-radius:0.5rem; cursor:pointer; font-size:0.9rem;">Run Test</button>
+    </div>
+    <div class="stats" id="stats"></div>
+    <div class="chart-container">
+        <canvas id="chart"></canvas>
+    </div>
+    <div id="loading" class="loading">Loading...</div>
+
+    <script>
+        async function loadData() {
+            const res = await fetch('/api/results');
+            const data = await res.json();
+            document.getElementById('loading').style.display = 'none';
+            renderStats(data);
+            renderChart(data);
+        }
+
+        function renderStats(data) {
+            if (!data.length) return;
+            const latest = data[data.length - 1];
+            const downloads = data.map(d => d.download / 1_000_000);
+            const uploads = data.map(d => d.upload / 1_000_000);
+            const pings = data.map(d => d.ping);
+
+            const avg = arr => (arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(1);
+            const max = arr => Math.max(...arr).toFixed(1);
+
+            document.getElementById('stats').innerHTML = `
+                <div class="stat-card download">
+                    <h3>Latest Download</h3>
+                    <div class="value">${(latest.download / 1_000_000).toFixed(1)} Mbps</div>
+                </div>
+                <div class="stat-card upload">
+                    <h3>Latest Upload</h3>
+                    <div class="value">${(latest.upload / 1_000_000).toFixed(1)} Mbps</div>
+                </div>
+                <div class="stat-card ping">
+                    <h3>Latest Ping</h3>
+                    <div class="value">${latest.ping.toFixed(0)} ms</div>
+                </div>
+                <div class="stat-card download">
+                    <h3>Avg Download</h3>
+                    <div class="value">${avg(downloads)} Mbps</div>
+                </div>
+                <div class="stat-card upload">
+                    <h3>Avg Upload</h3>
+                    <div class="value">${avg(uploads)} Mbps</div>
+                </div>
+                <div class="stat-card ping">
+                    <h3>Avg Ping</h3>
+                    <div class="value">${avg(pings)} ms</div>
+                </div>
+            `;
+        }
+
+        function renderChart(data) {
+            const ctx = document.getElementById('chart').getContext('2d');
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: data.map(d => new Date(d.timestamp)),
+                    datasets: [
+                        {
+                            label: 'Download (Mbps)',
+                            data: data.map(d => d.download / 1_000_000),
+                            borderColor: '#3b82f6',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            fill: true,
+                            tension: 0.3,
+                            yAxisID: 'y',
+                        },
+                        {
+                            label: 'Upload (Mbps)',
+                            data: data.map(d => d.upload / 1_000_000),
+                            borderColor: '#10b981',
+                            backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                            fill: true,
+                            tension: 0.3,
+                            yAxisID: 'y',
+                        },
+                        {
+                            label: 'Ping (ms)',
+                            data: data.map(d => d.ping),
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                            fill: false,
+                            tension: 0.3,
+                            yAxisID: 'y1',
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    plugins: {
+                        title: { display: true, text: 'Speed Test History', color: '#e2e8f0', font: { size: 16 } },
+                        legend: { labels: { color: '#94a3b8' } }
+                    },
+                    scales: {
+                        x: {
+                            type: 'time',
+                            ticks: { color: '#94a3b8', maxTicksLimit: 8 },
+                            grid: { color: '#334155' }
+                        },
+                        y: {
+                            position: 'left',
+                            ticks: { color: '#94a3b8' },
+                            grid: { color: '#334155' },
+                            title: { display: true, text: 'Mbps', color: '#94a3b8' }
+                        },
+                        y1: {
+                            position: 'right',
+                            ticks: { color: '#94a3b8' },
+                            grid: { drawOnChartArea: false },
+                            title: { display: true, text: 'Latency (ms)', color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        async function runTest() {
+            const btn = document.getElementById('runBtn');
+            btn.disabled = true;
+            btn.textContent = 'Running...';
+            try {
+                const before = await (await fetch('/api/results')).json();
+                const count = before.length;
+                await fetch('/api/test', { method: 'POST' });
+                for (let i = 0; i < 60; i++) {
+                    await new Promise(r => setTimeout(r, 2000));
+                    const cur = await (await fetch('/api/results')).json();
+                    if (cur.length > count) { loadData(); break; }
+                }
+            } catch (e) {
+                console.error(e);
+            }
+            btn.disabled = false;
+            btn.textContent = 'Run Test';
+        }
+
+        loadData();
+    </script>
+</body>
+</html>
