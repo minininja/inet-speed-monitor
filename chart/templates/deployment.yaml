@@ -29,6 +29,9 @@ spec:
           imagePullPolicy: {{ .Values.dashboard.pullPolicy }}
           ports:
             - containerPort: {{ .Values.dashboard.containerPort }}
+          env:
+            - name: MANUAL_JOB_TTL
+              value: "{{ .Values.dashboard.manualRun.ttlSeconds }}"
           volumeMounts:
             - name: data
               mountPath: /data

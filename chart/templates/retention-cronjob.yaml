@@ -5,8 +5,8 @@ metadata:
 spec:
   schedule: "{{ .Values.retention.schedule }}"
   concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 2
+  successfulJobsHistoryLimit: {{ .Values.retention.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.retention.failedJobsHistoryLimit }}
   jobTemplate:
     spec:
       template:

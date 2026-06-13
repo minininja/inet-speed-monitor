@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Speed Test Dashboard</title>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #e2e8f0; padding: 2rem; }
@@ -19,12 +19,31 @@
         .stat-card.ping .value { color: #f59e0b; }
         .chart-container { background: #1e293b; padding: 1.5rem; border-radius: 0.75rem; margin-bottom: 1rem; }
         .loading { text-align: center; padding: 3rem; color: #64748b; }
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center; z-index: 1000; }
+        .modal { background: #1e293b; padding: 2rem; border-radius: 0.75rem; max-width: 400px; width: 90%; }
+        .modal h2 { margin-bottom: 1.5rem; text-align: center; font-size: 1.3rem; }
+        .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        .modal-item { background: #0f172a; padding: 1rem; border-radius: 0.5rem; text-align: center; }
+        .modal-label { display: block; font-size: 0.75rem; color: #94a3b8; text-transform: uppercase; margin-bottom: 0.25rem; }
+        .modal-value { display: block; font-size: 1.3rem; font-weight: bold; }
+        .modal-item.download .modal-value { color: #3b82f6; }
+        .modal-item.upload .modal-value { color: #10b981; }
+        .modal-item.ping .modal-value { color: #f59e0b; }
+        .modal-close { margin-top: 1.5rem; width: 100%; background: #3b82f6; color: white; border: none; padding: 0.6rem; border-radius: 0.5rem; cursor: pointer; font-size: 0.9rem; }
+        .modal-close:hover { background: #2563eb; }
+        .btn-spinner { display: none; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; margin-right: 8px; vertical-align: middle; }
+        .btn-running { display: none; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        #runBtn:disabled .btn-text { display: none; }
+        #runBtn:disabled .btn-spinner { display: inline-block; }
+        #runBtn:disabled .btn-running { display: inline; }
     </style>
 </head>
 <body>
     <h1>Speed Test History</h1>
     <div style="display:flex; justify-content:flex-end; margin-bottom:1rem;">
-        <button id="runBtn" onclick="runTest()" style="background:#3b82f6; color:white; border:none; padding:0.6rem 1.5rem; border-radius:0.5rem; cursor:pointer; font-size:0.9rem;">Run Test</button>
+        <button id="runBtn" onclick="runTest()" style="background:#3b82f6; color:white; border:none; padding:0.6rem 1.5rem; border-radius:0.5rem; cursor:pointer; font-size:0.9rem; display:inline-flex; align-items:center;"><span class="btn-spinner"></span><span class="btn-text">Run Test</span><span class="btn-running">Running</span></button>
+        <button onclick="loadData()" style="background:transparent; color:#94a3b8; border:1px solid #334155; padding:0.6rem 1.5rem; border-radius:0.5rem; cursor:pointer; font-size:0.9rem; margin-left:0.5rem;">Refresh</button>
     </div>
     <div class="stats" id="stats"></div>
     <div class="chart-container">
@@ -34,12 +53,19 @@
 
     <script>
         async function loadData() {
-            const res = await fetch('/api/results');
-            const data = await res.json();
-            document.getElementById('loading').style.display = 'none';
-            renderStats(data);
-            renderChart(data);
+            try {
+                const res = await fetch('/api/results?_=' + Date.now());
+                if (!res.ok) { console.error('loadData: HTTP', res.status); return; }
+                const data = await res.json();
+                document.getElementById('loading').style.display = 'none';
+                renderStats(data);
+                renderChart(data);
+            } catch (e) {
+                console.error('loadData:', e);
+            }
         }
+
+        fetch('/api/build?_=' + Date.now()).then(r => r.ok ? r.json() : null).then(b => { if (b) console.log('build time:', b.buildTime); }).catch(() => {});
 
         function renderStats(data) {
             if (!data.length) return;
@@ -79,16 +105,37 @@
             `;
         }
 
+        let chart = null;
+
         function renderChart(data) {
-            const ctx = document.getElementById('chart').getContext('2d');
-            new Chart(ctx, {
+            if (!data.length) return;
+
+            const minDate = Math.min(...data.map(d => new Date(d.timestamp)));
+            const maxDate = Math.max(...data.map(d => new Date(d.timestamp)));
+
+            if (chart) {
+                chart.destroy();
+                chart = null;
+            }
+
+            const container = document.querySelector('.chart-container');
+            const oldCanvas = document.getElementById('chart');
+            const newCanvas = document.createElement('canvas');
+            newCanvas.id = 'chart';
+            container.replaceChild(newCanvas, oldCanvas);
+            const ctx = newCanvas.getContext('2d');
+
+            const dlData = data.map(d => ({ x: new Date(d.timestamp), y: d.download / 1_000_000 }));
+            const ulData = data.map(d => ({ x: new Date(d.timestamp), y: d.upload / 1_000_000 }));
+            const pingData = data.map(d => ({ x: new Date(d.timestamp), y: d.ping }));
+
+            chart = new Chart(ctx, {
                 type: 'line',
                 data: {
-                    labels: data.map(d => new Date(d.timestamp)),
                     datasets: [
                         {
                             label: 'Download (Mbps)',
-                            data: data.map(d => d.download / 1_000_000),
+                            data: dlData,
                             borderColor: '#3b82f6',
                             backgroundColor: 'rgba(59, 130, 246, 0.1)',
                             fill: true,
@@ -97,7 +144,7 @@
                         },
                         {
                             label: 'Upload (Mbps)',
-                            data: data.map(d => d.upload / 1_000_000),
+                            data: ulData,
                             borderColor: '#10b981',
                             backgroundColor: 'rgba(16, 185, 129, 0.1)',
                             fill: true,
@@ -106,7 +153,7 @@
                         },
                         {
                             label: 'Ping (ms)',
-                            data: data.map(d => d.ping),
+                            data: pingData,
                             borderColor: '#f59e0b',
                             backgroundColor: 'rgba(245, 158, 11, 0.1)',
                             fill: false,
@@ -117,6 +164,7 @@
                 },
                 options: {
                     responsive: true,
+                    animation: false,
                     plugins: {
                         title: { display: true, text: 'Speed Test History', color: '#e2e8f0', font: { size: 16 } },
                         legend: { labels: { color: '#94a3b8' } }
@@ -124,6 +172,17 @@
                     scales: {
                         x: {
                             type: 'time',
+                            time: {
+                                displayFormats: {
+                                    minute: 'MMM d HH:mm',
+                                    hour: 'MMM d HH:mm',
+                                    day: 'MMM d HH:mm',
+                                    week: 'MMM d',
+                                    month: 'MMM yyyy',
+                                }
+                            },
+                            min: minDate,
+                            max: maxDate,
                             ticks: { color: '#94a3b8', maxTicksLimit: 8 },
                             grid: { color: '#334155' }
                         },
@@ -144,24 +203,43 @@
             });
         }
 
+        function showResultDialog(result) {
+            const existing = document.getElementById('resultDialog');
+            if (existing) existing.remove();
+
+            const dl = (result.download / 1_000_000).toFixed(1);
+            const ul = (result.upload / 1_000_000).toFixed(1);
+
+            const div = document.createElement('div');
+            div.id = 'resultDialog';
+            div.innerHTML = `
+                <div class="modal-overlay">
+                    <div class="modal">
+                        <h2>Test Complete</h2>
+                        <div class="modal-grid">
+                            <div class="modal-item download"><span class="modal-label">Download</span><span class="modal-value">${dl} Mbps</span></div>
+                            <div class="modal-item upload"><span class="modal-label">Upload</span><span class="modal-value">${ul} Mbps</span></div>
+                            <div class="modal-item ping"><span class="modal-label">Ping</span><span class="modal-value">${result.ping.toFixed(0)} ms</span></div>
+                            <div class="modal-item ping"><span class="modal-label">Packet Loss</span><span class="modal-value">${result.packetLoss}%</span></div>
+                        </div>
+                        <button class="modal-close" onclick="this.closest('#resultDialog').remove()">Close</button>
+                    </div>
+                </div>`;
+            document.body.appendChild(div);
+        }
+
         async function runTest() {
             const btn = document.getElementById('runBtn');
             btn.disabled = true;
-            btn.textContent = 'Running...';
             try {
-                const before = await (await fetch('/api/results')).json();
-                const count = before.length;
-                await fetch('/api/test', { method: 'POST' });
-                for (let i = 0; i < 60; i++) {
-                    await new Promise(r => setTimeout(r, 2000));
-                    const cur = await (await fetch('/api/results')).json();
-                    if (cur.length > count) { loadData(); break; }
-                }
+                const res = await fetch('/api/test', { method: 'POST' });
+                const result = await res.json();
+                await loadData();
+                showResultDialog(result);
             } catch (e) {
                 console.error(e);
             }
             btn.disabled = false;
-            btn.textContent = 'Run Test';
         }
 
         loadData();

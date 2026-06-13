@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY app.py .
 COPY index.html .
+RUN date -u +%Y-%m-%dT%H:%M:%SZ > build.txt
 
 EXPOSE 8080
 

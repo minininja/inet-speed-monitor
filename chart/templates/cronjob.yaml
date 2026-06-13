@@ -5,8 +5,8 @@ metadata:
 spec:
   schedule: "{{ .Values.schedule }}"
   concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 3
-  failedJobsHistoryLimit: 3
+  successfulJobsHistoryLimit: {{ .Values.speedtest.successfulJobsHistoryLimit }}
+  failedJobsHistoryLimit: {{ .Values.speedtest.failedJobsHistoryLimit }}
   jobTemplate:
     spec:
       template:

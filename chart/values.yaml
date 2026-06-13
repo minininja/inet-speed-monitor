@@ -1,5 +1,9 @@
 schedule: "0 6,18 * * *"
 
+speedtest:
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+
 storage:
   size: 300Mi
   storageClass: longhorn
@@ -7,11 +11,13 @@ storage:
 dashboard:
   image: mjackson/speedtest-dashboard
   tag: latest
-  pullPolicy: Always
-#  pullPolicy: IfNotPresent
+#  pullPolicy: Alwaxys
+  pullPolicy: IfNotPresent
   replicas: 1
   containerPort: 8080
   preferredArch: arm64
+  manualRun:
+    ttlSeconds: 3600
 
 service:
   type: LoadBalancer
@@ -27,3 +33,5 @@ retention:
   maxDays: 30
   maxSamples: 90
   schedule: "0 3 * * *"
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
